@@ -19,7 +19,8 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; background: var(--sfondo); }
+/* touch-action: niente zoom con il doppio tocco (lo zoom con due dita resta). */
+html { -webkit-text-size-adjust: 100%; background: var(--sfondo); touch-action: manipulation; }
 body {
   margin: 0;
   background: var(--sfondo);
@@ -61,7 +62,8 @@ h1, h2 { margin: 0; line-height: 1.2; }
   color: var(--testo-2);
 }
 .riepilogo { margin: 0 0 12px; color: var(--testo-3); font-size: 14px; }
-.vista > .intestazione + .campo, .vista > .intestazione + .scheda-info { margin-top: 10px; }
+.vista > .intestazione + .campo, .vista > .intestazione + .campo-ricerca, .vista > .intestazione + .scheda-info { margin-top: 10px; }
+.vista > .riepilogo + .campo-ricerca { margin-bottom: 12px; }
 
 .icona { width: 22px; height: 22px; flex: none; }
 
@@ -81,6 +83,29 @@ h1, h2 { margin: 0; line-height: 1.2; }
 }
 .campo::placeholder { color: var(--testo-3); }
 .campo:focus { outline: none; border-color: var(--accento); }
+
+/* Casella di ricerca con la X per cancellare (quella del browser è nascosta). */
+.campo-ricerca { position: relative; }
+.campo-ricerca .campo { padding-right: 44px; }
+.campo-ricerca input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.cancella-ricerca {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--testo-3);
+  transform: translateY(-50%);
+}
+.cancella-ricerca::before { content: ''; position: absolute; width: 20px; height: 20px; border-radius: 50%; background: var(--bordo); }
+.cancella-ricerca .icona { position: relative; width: 12px; height: 12px; stroke-width: 3; color: var(--testo); }
+.cancella-ricerca[hidden] { display: none; }
 
 .pulsante {
   display: inline-flex;
@@ -217,6 +242,7 @@ h1, h2 { margin: 0; line-height: 1.2; }
 .badge-rivedere .icona { width: 14px; height: 14px; stroke-width: 2.4; }
 .card-loghi { position: absolute; left: 5px; bottom: 5px; display: flex; gap: 4px; }
 .card-loghi .logo { width: 22px; height: 22px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .4); }
+.card-loghi .logo-cinema .icona { width: 14px; height: 14px; }
 .card-titolo {
   margin-top: 7px;
   font-size: 13px;
@@ -242,6 +268,9 @@ h1, h2 { margin: 0; line-height: 1.2; }
   font-size: 11px;
   font-weight: 700;
 }
+/* Il cinema: icona chiara su fondo giallo, al posto di un logo. */
+.logo-cinema { display: inline-grid; place-items: center; background: var(--accento); color: var(--accento-testo); }
+.logo-cinema .icona { width: 60%; height: 60%; stroke-width: 2.2; }
 .piattaforme { display: flex; flex-wrap: wrap; gap: 10px 16px; }
 .piattaforma { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
 .gruppo-piattaforme + .gruppo-piattaforme { margin-top: 14px; }
@@ -852,9 +881,76 @@ button.card { width: 100%; padding: 0; border: 0; background: none; text-align: 
 .testa-sezione .conteggio, .testa-sezione .riepilogo { flex: 1; margin: 0; color: var(--testo-3); font-size: 14px; font-weight: 500; opacity: 1; }
 .testa-sezione .cambia { padding: 0; }
 .home .contenuto { margin-top: 12px; }
-.home > .campo { margin-top: 8px; }
-.sezione-da-vedere { margin-top: 30px; }
-.sezione-da-vedere .titolo-gruppo { font-size: 16px; }
+.home > .campo-ricerca { margin-top: 8px; }
+
+/* In arrivo e Da vedere in Home: titolo con freccia + fila che scorre di lato. */
+.sezione-anteprima { margin-top: 30px; }
+.testa-link { align-items: center; color: inherit; text-decoration: none; }
+.testa-link .conteggio { text-align: right; }
+.freccia-sezione { width: 22px; height: 22px; color: var(--testo-3); }
+.testa-link:active h2 { opacity: .7; }
+.fila {
+  display: flex;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 0 16px 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px;
+  scrollbar-width: none;
+}
+.fila::-webkit-scrollbar { display: none; }
+.fila > * { flex: none; width: 29%; max-width: 150px; scroll-snap-align: start; }
+.card-tutti {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  background: var(--superficie);
+  color: var(--testo);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.card-tutti .conteggio { color: var(--testo-3); font-size: 12px; font-weight: 500; }
+.card-tutti .icona { color: var(--accento); }
+.sezione-vuota { margin: 0; padding: 14px; border-radius: var(--raggio); background: var(--superficie); }
+
+/* Film a mano comparsi su TMDb: avviso in Home e riquadro nella scheda. */
+.avviso-proposte {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--accento);
+  border-radius: var(--raggio);
+  background: rgba(242, 181, 68, .08);
+  color: var(--testo);
+  font-size: 15px;
+  text-decoration: none;
+}
+.avviso-proposte > span:first-of-type { flex: 1; min-width: 0; }
+.avviso-proposte > .icona { color: var(--accento); }
+.proposta-tmdb {
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid var(--accento);
+  border-radius: var(--raggio);
+  background: rgba(242, 181, 68, .06);
+}
+.proposta-tmdb .etichetta { color: var(--accento); }
+.proposta-corpo { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.proposta-locandina { flex: none; width: 64px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 6px; background: var(--superficie-2); }
+.proposta-locandina img { width: 100%; height: 100%; object-fit: cover; }
+.proposta-titolo { margin: 0 0 2px; color: var(--testo-2); font-size: 14px; }
+.proposta-corpo .nota { margin: 2px 0 0; }
+.proposta-tmdb .azioni.due { margin: 0; }
+.foglio-cerca-tmdb .campo-ricerca { margin: 12px 0 8px; }
 
 /* ------------------------------------------------------------- la Mensola (ripiani di legno) */
 
@@ -915,35 +1011,43 @@ a.libro:active { transform: translateY(-3px) scale(.98); }
 .mensola.vuota .ripiano-libri { display: block; }
 .mensola-invito { margin: 0; padding: 18px 8px 22px; color: #c9b8a6; font-size: 14px; line-height: 1.45; text-align: center; }
 
-/* Riordino: frecce e × su ogni copertina. */
-.in-riordino .libro:not(.libero) { animation: tremola .3s ease-in-out infinite alternate; overflow: visible; }
-.in-riordino .libro:not(.libero):nth-child(even) { animation-delay: -.15s; }
-@keyframes tremola { from { transform: rotate(-1deg); } to { transform: rotate(1deg); } }
-.comandi-libro {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 4px;
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  padding: 0 3px;
+/* Mensola modificabile (Impostazioni): tieni premuto e trascina; × per togliere. */
+.mensola-modificabile { margin-top: 10px; }
+.libro.modificabile {
+  overflow: visible;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none; /* niente menu "Salva immagine" tenendo premuto */
 }
-.comando-libro {
+.libro.modificabile img { border-radius: inherit; -webkit-user-drag: none; pointer-events: none; }
+.libro.in-viaggio { opacity: .25; box-shadow: inset 0 0 0 2px var(--accento); }
+.libro.in-viaggio > * { visibility: hidden; }
+.togli-libro {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 2;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: rgba(14, 15, 17, .85);
-  color: var(--testo);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .15);
+  background: none;
 }
-.comando-libro .icona { width: 14px; height: 14px; stroke-width: 2.6; }
-.comando-libro:disabled { opacity: .25; }
-@media (prefers-reduced-motion: reduce) { .in-riordino .libro { animation: none; } }
+.togli-libro::before { content: ''; position: absolute; width: 22px; height: 22px; border-radius: 50%; background: rgba(14, 15, 17, .9); box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
+.togli-libro .icona { position: relative; width: 12px; height: 12px; stroke-width: 3; color: var(--testo); }
+.libro.fantasma {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  pointer-events: none;
+  box-shadow: 0 18px 30px rgba(0, 0, 0, .6);
+  transition: none;
+}
+body.trascinando { -webkit-user-select: none; user-select: none; cursor: grabbing; }
 
 /* Pulsante nella scheda del film. */
 .pulsante-mensola {
@@ -969,7 +1073,8 @@ a.libro:active { transform: translateY(-3px) scale(.98); }
 
 /* ------------------------------------------------------------- film inserito a mano */
 
-.link-manuale { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; margin: 22px 0 8px; }
+.link-manuale { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 22px 0 8px; }
+.link-manuale .pulsante + .nota { margin-top: 10px; }
 .manuale > .nota { margin: 4px 0 16px; }
 .manuale-testa { display: flex; gap: 14px; align-items: flex-start; }
 .manuale-locandina { display: flex; flex: none; flex-direction: column; align-items: center; width: 110px; }
@@ -993,6 +1098,11 @@ a.libro:active { transform: translateY(-3px) scale(.98); }
 .campo-etichettato .etichetta { display: block; margin-bottom: 6px; }
 .campo-etichettato textarea.campo { height: auto; }
 .zona-stato-manuale { margin: 8px 0 18px; }
+.zona-stato-manuale .nota { display: flex; align-items: center; gap: 8px; margin: 0; }
+.casella-cinema { margin-top: -4px; font-size: 15px; color: var(--testo); }
+.altri-dati { margin: 4px 0 18px; }
+.altri-dati summary { padding: 10px 0; color: var(--accento); font-weight: 600; cursor: pointer; }
+.altri-dati[open] summary { margin-bottom: 10px; }
 .zona-stato-manuale .etichetta { display: block; }
 .segmenti.larghi { display: flex; width: 100%; }
 .segmenti.larghi button { flex: 1; min-height: 40px; }
@@ -1052,3 +1162,4 @@ a.libro:active { transform: translateY(-3px) scale(.98); }
 .recensione-testa h2 { font-size: 22px; font-weight: 800; }
 .recensione-testa .cambia { display: inline-block; padding: 6px 0 0; }
 .recensioni .azioni.due { margin-top: 4px; }
+.azioni-aggiungi .pulsante.grande + .nota { margin: 8px 0 0; }

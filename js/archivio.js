@@ -132,22 +132,75 @@ export function prioritaDi(o) {
   return elenco.some(p => p.id === o.priorita) ? o.priorita : archivio.impostazioni.prioritaPredefinita;
 }
 
+// La priorità più alta (Day one): quella dei film che escono al cinema.
+export const prioritaMassima = () => archivio.impostazioni.priorita[0]?.id ?? archivio.impostazioni.prioritaPredefinita;
+
+// ---------------------------------------------------------------- uscite
+//
+// Date di uscita in Italia (info.uscitaItalia, da TMDb o scritte da te).
+// Nessuna data inventata: se non si conosce, il film non compare tra quelli in arrivo.
+
+export const GIORNI_IN_ARRIVO = 30; // In arrivo: da 30 giorni prima a 30 giorni dopo l'uscita
+export const GIORNI_AL_CINEMA = 30; // "Al cinema" resta per 30 giorni dopo l'uscita in sala
+
+// Sposta una data AAAA-MM-GG di qualche giorno (in avanti o indietro).
+export function spostaData(data, giorni) {
+  const [a, m, g] = data.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, g + giorni)).toISOString().slice(0, 10);
+}
+
+// La data che conta: uscita in sala in Italia, altrimenti in streaming in Italia,
+// altrimenti la prima uscita nel mondo.
+export function dataUscita(o) {
+  const u = o.info.uscitaItalia;
+  const data = u?.cinema || u?.digitale || o.info.dataUscita || null;
+  return data && /^\d{4}-\d{2}-\d{2}/.test(data) ? data.slice(0, 10) : null;
+}
+
+const daVedere = o => o.stato === 'da-vedere' || o.stato === 'da-rivedere';
+
+// Film da vedere che escono (o sono usciti) entro un mese da oggi.
+export function inArrivo(o) {
+  const data = dataUscita(o);
+  if (!daVedere(o) || !data) return false;
+  const adesso = oggi();
+  return data >= spostaData(adesso, -GIORNI_IN_ARRIVO) && data <= spostaData(adesso, GIORNI_IN_ARRIVO);
+}
+
+// Al cinema: { dal: data } se sta per uscire in sala o è uscito da meno di 30 giorni;
+// { dal: null } per un film inserito a mano "al cinema" senza data; altrimenti null.
+export function alCinema(o) {
+  const data = o.info.uscitaItalia?.cinema;
+  if (data) return spostaData(data, GIORNI_AL_CINEMA) >= oggi() ? { dal: data } : null;
+  return o.manuale && o.info.alCinema ? { dal: null } : null;
+}
+
 export function ultimaVisione(o) {
   return o.visioni.length ? o.visioni.reduce((a, b) => (a > b ? a : b)) : null;
 }
+
+// Il cinema trattato come una piattaforma: compare da solo quando il film è
+// (o sta per essere) in sala, oppure se lo aggiungi tu.
+export const CINEMA = 'cinema';
+export const PIATTAFORMA_CINEMA = { id: CINEMA, nome: 'Cinema', logo: null };
 
 // Piattaforme da mostrare: quelle automatiche, meno quelle che hai nascosto,
 // più quelle che hai aggiunto a mano.
 export function piattaformeVisibili(o) {
   const p = o.piattaforme;
-  if (!p.auto && !p.aggiunte.length) return null;
   const nascoste = new Set(p.nascoste);
+  const automatico = nascoste.has(CINEMA) ? null : alCinema(o);
+  const cinema = automatico || p.aggiunte.some(x => x.id === CINEMA)
+    ? [{ ...PIATTAFORMA_CINEMA, dal: automatico?.dal ?? null }]
+    : [];
+  if (!p.auto && !p.aggiunte.length && !cinema.length) return null;
   const filtra = elenco => (elenco || []).filter(x => !nascoste.has(x.id));
   const abbonamento = filtra(p.auto?.abbonamento);
   for (const extra of p.aggiunte) {
-    if (!abbonamento.some(x => x.id === extra.id)) abbonamento.push(extra);
+    if (extra.id !== CINEMA && !abbonamento.some(x => x.id === extra.id)) abbonamento.push(extra);
   }
   return {
+    cinema,
     abbonamento,
     gratis: filtra(p.auto?.gratis),
     noleggio: filtra(p.auto?.noleggio),
@@ -271,12 +324,15 @@ const personaManuale = nome => ({ id: null, nome, foto: null });
 
 function infoManuale(d) {
   const trama = (d.trama || '').trim() || null;
-  const anno = Number(d.anno) || null;
+  const dataUscita = /^\d{4}-\d{2}-\d{2}$/.test(d.dataUscita || '') ? d.dataUscita : null;
+  const anno = Number(d.anno) || (dataUscita ? Number(dataUscita.slice(0, 4)) : null);
   return {
     titolo: d.titolo.trim(),
     titoloOriginale: (d.titoloOriginale || '').trim() || null,
     linguaOriginale: null,
-    dataUscita: null,
+    dataUscita,
+    alCinema: Boolean(d.alCinema),
+    uscitaItalia: { cinema: d.alCinema ? dataUscita : null, digitale: null },
     anno,
     generi: elencoNomi(d.generi),
     durata: Number(d.durata) || null,
@@ -340,13 +396,15 @@ export function togliDallaMensola(id) {
   tocca(o);
 }
 
-// Sposta un film di un posto a sinistra (-1) o a destra (+1).
-export function spostaSullaMensola(id, verso) {
-  const elenco = filmSullaMensola();
-  const da = elenco.findIndex(o => o.id === id);
-  const a = da + verso;
-  if (da < 0 || a < 0 || a >= elenco.length) return;
-  [elenco[da], elenco[a]] = [elenco[a], elenco[da]];
+// Nuovo ordine della Mensola (dopo un trascinamento): ids dal primo all'ultimo.
+// Cambia la data di modifica solo dei film che hanno davvero cambiato posto.
+export function riordinaMensola(ids) {
+  const sopra = filmSullaMensola();
+  const perId = new Map(sopra.map(o => [o.id, o]));
+  const elenco = [
+    ...ids.filter(id => perId.has(id)).map(id => perId.get(id)),
+    ...sopra.filter(o => !ids.includes(o.id)),
+  ];
   const ora = adesso();
   elenco.forEach((o, posizione) => {
     if (o.mensola.posizione === posizione + 1) return;
@@ -441,6 +499,54 @@ export function rimuovi(id) {
   delete archivio.opere[id];
   archivio.eliminati[id] = adesso();
   notifica(id);
+}
+
+// ---------------------------------------------------------------- film a mano comparsi su TMDb
+//
+// Un film inserito a mano (es. appena annunciato) può comparire su TMDb più tardi.
+// L'app lo cerca da sola e lo propone (propostaTmdb); tu confermi o rifiuti.
+// La proposta è un dato automatico: non cambia la data delle tue modifiche.
+
+export function impostaPropostaTmdb(id, proposta) {
+  const o = opera(id);
+  if (!o?.manuale) return;
+  if (JSON.stringify(o.propostaTmdb ?? null) === JSON.stringify(proposta ?? null)) return;
+  if (proposta) o.propostaTmdb = proposta;
+  else delete o.propostaTmdb;
+  notifica(id);
+}
+
+// "No, non è lui": non lo propongo più.
+export function rifiutaPropostaTmdb(id) {
+  const o = opera(id);
+  if (!o?.propostaTmdb) return;
+  o.tmdbRifiutati = [...new Set([...(o.tmdbRifiutati || []), o.propostaTmdb.tmdbId])];
+  delete o.propostaTmdb;
+  tocca(o);
+}
+
+// "Sì, è lui": il film diventa un film TMDb con tutte le tue scelte. La copia a
+// mano viene eliminata lasciando il suo segno, così sparisce anche dagli altri
+// dispositivi. Restituisce il film collegato, oppure quello che c'era già con
+// lo stesso numero TMDb (in quel caso la copia a mano resta: decidi tu).
+export function collegaATmdb(idMano, risultato) {
+  const vecchia = opera(idMano);
+  const id = idFilm(risultato.tmdbId);
+  if (archivio.opere[id] || !vecchia?.manuale) return archivio.opere[id] ?? null;
+  const o = costruisciOpera(id, { tmdbId: risultato.tmdbId, info: infoDaRisultato(risultato), infoCompleta: false }, vecchia.stato, vecchia.priorita);
+  for (const campo of ['voto', 'riconoscimenti', 'commento', 'visioni', 'mensola', 'aggiuntoIl']) {
+    o[campo] = structuredClone(vecchia[campo]);
+  }
+  o.piattaforme.aggiunte = structuredClone(vecchia.piattaforme.aggiunte);
+  o.piattaforme.nascoste = structuredClone(vecchia.piattaforme.nascoste);
+  const ora = adesso();
+  o.modificatoIl = ora;
+  archivio.opere[id] = o;
+  delete archivio.eliminati[id];
+  delete archivio.opere[idMano];
+  archivio.eliminati[idMano] = ora;
+  notifica(null);
+  return o;
 }
 
 // ---------------------------------------------------------------- impostazioni personali

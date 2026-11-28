@@ -5,6 +5,7 @@
 //   #/impostazioni/salvataggio     → salvataggio online su GitHub
 //   #/impostazioni/riconoscimenti  → aggiungi, rinomina, elimina riconoscimenti
 //   #/impostazioni/tmdb            → chiave TMDb
+//   #/impostazioni/mensola         → limite della Mensola e ordine (tieni premuto e trascina)
 
 import { h, icona, avviso, apriFoglio, formattaData } from '../ui.js';
 import { intestazione } from '../componenti.js';
@@ -15,11 +16,13 @@ import * as sincro from '../sincronizzazione.js';
 import { esportaJson, esportaCsv } from '../esporta.js';
 import { VERSIONE_APP } from '../versione.js';
 import { senzaRecensione } from './recensioni.js';
+import { mensolaModificabile } from './mensola.js';
 
 export function vistaImpostazioni(sezione = null) {
   if (sezione === 'salvataggio') return paginaSalvataggio();
   if (sezione === 'riconoscimenti') return paginaRiconoscimenti();
   if (sezione === 'tmdb') return paginaTmdb();
+  if (sezione === 'mensola') return paginaMensola();
   return paginaPrincipale();
 }
 
@@ -86,7 +89,7 @@ function paginaPrincipale() {
   const el = pagina('Impostazioni',
     perIniziare,
     gruppo('La tua cineteca',
-      voce({ simbolo: 'mensola', colore: '#8a5a3c', titolo: 'Mensola', valore: valoreMensola, onclick: () => apriLimiteMensola(aggiornaMensola) }),
+      voce({ simbolo: 'mensola', colore: '#8a5a3c', titolo: 'Mensola', valore: valoreMensola, href: '#/impostazioni/mensola' }),
       voce({ simbolo: 'medaglia', colore: '#d9822b', titolo: 'Riconoscimenti', valore: valore(String(riconoscimenti)), href: '#/impostazioni/riconoscimenti' }),
       voce({ simbolo: 'chiudi', colore: '#5b6069', titolo: 'Film abbandonati', valore: valore(String(abbandonati)), href: '#/abbandonati' }),
       daRecensire > 0 && voce({ simbolo: 'matita', colore: '#c0504d', titolo: 'Recensioni da scrivere', valore: valore(String(daRecensire)), href: '#/recensioni' })),
@@ -106,8 +109,21 @@ function paginaPrincipale() {
   return { el, smonta: stacca };
 }
 
-// Quanti film può tenere la Mensola: pochi, perché resti una selezione speciale.
-function apriLimiteMensola(dopo) {
+// La Mensola: quanti film può tenere (pochi, perché resti una selezione speciale)
+// e in che ordine. Si modifica solo qui, non in Home.
+function paginaMensola() {
+  const limite = regolaLimiteMensola();
+  const mensola = mensolaModificabile();
+  const el = pagina('Mensola',
+    h('div', { class: 'gruppo-menu' }, h('h2', { class: 'etichetta' }, 'Quanti film può tenere'),
+      h('div', { class: 'scheda-info' }, limite.el)),
+    h('div', { class: 'gruppo-menu' }, h('h2', { class: 'etichetta' }, 'Ordine'),
+      h('p', { class: 'nota' }, 'Tieni premuta una copertina e trascinala dove vuoi. La × la toglie dalla Mensola. Per aggiungere un film, aprilo e tocca «Metti sulla Mensola».'),
+      mensola.el));
+  return { el, smonta() { limite.smonta(); mensola.smonta(); } };
+}
+
+function regolaLimiteMensola() {
   const numero = h('strong', { class: 'contatore-grande' });
   const meno = h('button', { type: 'button', class: 'pulsante-icona grande', 'aria-label': 'Un posto in meno', onclick: () => cambia(-1) }, '−');
   const piu = h('button', { type: 'button', class: 'pulsante-icona grande', 'aria-label': 'Un posto in più', onclick: () => cambia(1) }, '+');
@@ -119,10 +135,10 @@ function apriLimiteMensola(dopo) {
     numero.textContent = String(limite);
     meno.disabled = limite <= Math.max(1, sopra);
     piu.disabled = limite >= 60;
+    const posti = limite - sopra;
     nota.textContent = sopra >= limite
-      ? `È piena: ci sono ${sopra} film. Per scendere sotto questo numero, prima togline qualcuno.`
-      : `Ci sono ${sopra} film: restano ${limite - sopra} posti liberi.`;
-    dopo();
+      ? `È piena: ${sopra === 1 ? 'c\'è 1 film' : `ci sono ${sopra} film`}. Per scendere sotto questo numero, prima togline qualcuno.`
+      : `${sopra === 1 ? 'C\'è 1 film' : `Ci sono ${sopra} film`}: ${posti === 1 ? 'resta 1 posto libero' : `restano ${posti} posti liberi`}.`;
   }
 
   function cambia(passo) {
@@ -131,11 +147,14 @@ function apriLimiteMensola(dopo) {
   }
 
   disegna();
-  apriFoglio(h('div', null,
-    h('h2', null, 'Mensola'),
-    h('p', { class: 'nota' }, 'Quanti film può tenere. Pochi, così resta una vetrina dei tuoi preferiti di sempre. Sull\'iPhone ogni ripiano ne contiene 4.'),
-    h('div', { class: 'regola-numero' }, meno, numero, piu),
-    nota));
+  const stacca = archivio.ascolta(disegna); // togliendo un film cambiano i posti liberi
+  return {
+    el: h('div', null,
+      h('p', { class: 'nota' }, 'Pochi, così resta una vetrina dei tuoi preferiti di sempre. Sull\'iPhone ogni ripiano ne contiene 4.'),
+      h('div', { class: 'regola-numero' }, meno, numero, piu),
+      nota),
+    smonta: stacca,
+  };
 }
 
 function apriScaricaCopia() {

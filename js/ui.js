@@ -41,6 +41,7 @@ const ICONE = {
   avanti: '<path d="M9 6l6 6-6 6"/>',
   importa: '<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 14v6h14v-6"/>',
   mensola: '<path d="M3 20.5h18"/><rect x="4.5" y="7" width="4" height="13.5" rx=".8"/><rect x="10" y="4.5" width="4" height="16" rx=".8"/><path d="M15.6 8.4l3.6-1 3 12.4-3.6 1z"/>',
+  cinema: '<path d="M3.5 10.5h17v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.3 10.5L2.8 7a1.5 1.5 0 0 1 1.3-1.7l14.2-2a1.5 1.5 0 0 1 1.7 1.3l.5 3.4z"/><path d="M8 4.6l2.4 4.3M13.4 3.9l2.4 4.3"/>',
   foto: '<rect x="3.5" y="5.5" width="17" height="14" rx="2"/><circle cx="9" cy="10.5" r="1.8"/><path d="M20.5 16l-5-5-9 8.5"/>',
 };
 
@@ -175,6 +176,16 @@ export function formattaData(iso) {
   const [anno, mese, giorno] = iso.slice(0, 10).split('-').map(Number);
   if (!anno) return '';
   return formatoData.format(new Date(anno, (mese || 1) - 1, giorno || 1));
+}
+
+// "12 dic" (quest'anno) oppure "12 dic 2027": per le date di uscita sotto le locandine.
+const formatoBreve = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
+export function dataBreve(iso) {
+  if (!iso) return '';
+  const [anno, mese, giorno] = iso.slice(0, 10).split('-').map(Number);
+  if (!anno || !mese || !giorno) return '';
+  const testo = formatoBreve.format(new Date(anno, mese - 1, giorno));
+  return anno === new Date().getFullYear() ? testo : `${testo} ${anno}`;
 }
 
 export function formattaDurata(minuti) {

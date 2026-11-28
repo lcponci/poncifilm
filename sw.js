@@ -3,7 +3,7 @@
 // IMPORTANTE: a ogni nuova versione cambiare VERSIONE (e js/versione.js),
 // altrimenti i dispositivi continuano a usare la copia vecchia.
 
-const VERSIONE = 'poncifilm-0.7.1';
+const VERSIONE = 'poncifilm-0.8.0';
 
 const FILE_APP = [
   './',

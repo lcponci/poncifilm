@@ -2,7 +2,7 @@
 
 import { carica, opera, ascolta } from './archivio.js';
 import { chiediSpazioPermanente } from './db.js';
-import { completaInSospeso } from './servizi.js';
+import { completaInSospeso, aggiornaUscite, cercaFilmAManoSuTmdb } from './servizi.js';
 import { avviaSincronizzazione } from './sincronizzazione.js';
 import { icona } from './ui.js';
 import { vistaElenco } from './viste/libreria.js';
@@ -26,19 +26,21 @@ function voceDelFilm(m) {
 
 // Indirizzo (dopo il #) → schermata da mostrare e voce della barra in basso da evidenziare.
 const ROTTE = [
-  [/^#?\/?$/, () => vistaElenco('da-vedere'), 'home'],
+  [/^#?\/?$/, () => vistaElenco('home'), 'home'],
   [/^#\/da-vedere$/, () => vistaElenco('da-vedere'), 'home'],
+  [/^#\/in-arrivo$/, () => vistaElenco('in-arrivo'), 'home'],
   [/^#\/visti$/, () => vistaElenco('visti'), 'visti'],
   [/^#\/abbandonati$/, () => vistaElenco('abbandonati'), null],
   [/^#\/aggiungi$/, () => vistaAggiungi(), 'aggiungi'],
   [/^#\/nuovo$/, () => vistaFilmManuale(), 'aggiungi'],
+  [/^#\/nuovo\/in-uscita$/, () => vistaFilmManuale(null, { inUscita: true }), 'aggiungi'],
   [/^#\/film\/([\w-]+)\/modifica$/, m => vistaFilmManuale(m[1]), null],
   [/^#\/film\/([\w-]+)$/, m => vistaFilm(m[1]), voceDelFilm],
   [/^#\/persona\/(\d+)$/, m => vistaPersona(m[1]), null],
   [/^#\/impostazioni$/, () => vistaImpostazioni(), null],
   [/^#\/importa$/, () => vistaImporta(), null],
   [/^#\/recensioni$/, () => vistaRecensioni(), null],
-  [/^#\/impostazioni\/(salvataggio|riconoscimenti|tmdb)$/, m => vistaImpostazioni(m[1]), null],
+  [/^#\/impostazioni\/(salvataggio|riconoscimenti|tmdb|mensola)$/, m => vistaImpostazioni(m[1]), null],
 ];
 
 let vistaAttuale = null;
@@ -144,7 +146,12 @@ async function avvia() {
   avviaSincronizzazione();
   registraServiceWorker();
   // Film aggiunti senza connessione: completo le informazioni appena possibile.
-  setTimeout(completaInSospeso, 1500);
+  // Poi, una volta al giorno: date di uscita aggiornate e film a mano comparsi su TMDb.
+  setTimeout(async () => {
+    await completaInSospeso();
+    await aggiornaUscite();
+    await cercaFilmAManoSuTmdb();
+  }, 1500);
   window.addEventListener('online', completaInSospeso);
 }
 

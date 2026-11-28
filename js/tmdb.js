@@ -226,9 +226,34 @@ function risultatoFilm(r) {
 export async function dettagliFilm(tmdbId) {
   const d = await chiama(`/movie/${tmdbId}`, {
     language: 'it-IT',
-    append_to_response: 'credits,watch/providers,translations',
+    append_to_response: 'credits,watch/providers,translations,release_dates',
   });
   return { info: infoDaDettagli(d), piattaforme: piattaformeItalia(d['watch/providers']) };
+}
+
+// Quando esce in Italia: al cinema e in streaming/noleggio. Chiesto a parte quando
+// si sta per aggiungere un film (la ricerca non lo dice) e ricordato finché l'app è aperta.
+const usciteInMemoria = new Map();
+export function uscitaItaliaDi(tmdbId, signal) {
+  if (!usciteInMemoria.has(tmdbId)) {
+    const richiesta = chiama(`/movie/${tmdbId}/release_dates`, {}, { signal })
+      .then(uscitaItalia)
+      .catch(errore => { usciteInMemoria.delete(tmdbId); throw errore; });
+    usciteInMemoria.set(tmdbId, richiesta);
+  }
+  return usciteInMemoria.get(tmdbId);
+}
+
+// Date di uscita italiane (AAAA-MM-GG, oppure null se TMDb non le conosce).
+// Cinema: l'uscita in sala (tipo 3); se manca, l'uscita limitata (tipo 2).
+// Digitale: streaming o noleggio (tipo 4). Le anteprime ai festival (tipo 1) non contano.
+function uscitaItalia(dati) {
+  const italia = (dati?.results || []).find(r => r.iso_3166_1 === 'IT');
+  const prima = tipo => (italia?.release_dates || [])
+    .filter(d => d.type === tipo && d.release_date)
+    .map(d => d.release_date.slice(0, 10))
+    .sort()[0] ?? null;
+  return { cinema: prima(3) ?? prima(2), digitale: prima(4) };
 }
 
 export async function piattaformeFilm(tmdbId) {
@@ -303,6 +328,7 @@ function infoDaDettagli(d) {
       ? { id: d.belongs_to_collection.id, nome: d.belongs_to_collection.name }
       : null,
     imdbId: d.imdb_id || null,
+    uscitaItalia: uscitaItalia(d.release_dates),
     aggiornateIl: new Date().toISOString(),
   };
 }

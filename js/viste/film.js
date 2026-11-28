@@ -1,12 +1,13 @@
 // Scheda di un film del tuo archivio.
 
-import { h, icona, avviso, apriFoglio, formattaData, formattaDurata, nomePaese, normalizza, stelle } from '../ui.js';
+import { h, icona, avviso, apriFoglio, formattaData, formattaDurata, nomePaese, normalizza, stelle, dataBreve } from '../ui.js';
 import {
-  locandina, logoPiattaforma, descrizioneStato, segnoStato, apriSceltaStato, apriGiudizio, fotoPersona,
+  locandina, logoPiattaforma, descrizioneStato, segnoStato, apriSceltaStato, apriGiudizio, fotoPersona, campoRicerca,
 } from '../componenti.js';
 import * as archivio from '../archivio.js';
-import { immagine, haChiave, elencoPiattaforme } from '../tmdb.js';
+import { immagine, haChiave, elencoPiattaforme, registiDi, cercaFilm } from '../tmdb.js';
 import { completaFilm, aggiornaPiattaformeFilm } from '../servizi.js';
+import { rigaRisultato } from './aggiungi.js';
 
 function tornaIndietro() {
   if (history.length > 1) history.back();
@@ -77,6 +78,7 @@ function contenuto(o) {
     !o.infoCompleta && h('p', { class: 'nota' }, haChiave()
       ? 'Sto recuperando le informazioni da TMDb…'
       : 'Inserisci la chiave TMDb nelle Impostazioni per completare le informazioni.'),
+    o.manuale && o.propostaTmdb && riquadroProposta(o),
     pannelloAzioni(o),
     o.stato !== 'da-vedere' && sezioneRecensione(o),
     sezioneTrama(o),
@@ -86,10 +88,12 @@ function contenuto(o) {
       ...musica.map(p => ({ ...p, ruolo: 'Musica' })),
     ])),
     sezionePiattaforme(o),
-    sezioneDettagli(i),
+    sezioneDettagli(o),
     h('div', { class: 'zona-rimozione' },
       o.manuale && h('p', { class: 'nota' }, 'Film inserito a mano (non è su TMDb).'),
       o.manuale && h('a', { class: 'pulsante secondario', href: `#/film/${o.id}/modifica` }, icona('matita'), 'Modifica i dati del film'),
+      o.manuale && h('button', { type: 'button', class: 'pulsante secondario', onclick: () => apriCercaSuTmdb(o.id) },
+        icona('cerca'), 'Cerca su TMDb'),
       h('button', { type: 'button', class: 'pulsante-testo pericolo', onclick: () => chiediRimozione(o) },
         'Rimuovi dall\'archivio')),
   ];
@@ -227,7 +231,12 @@ function sezionePiattaforme(o) {
         : 'Sto cercando le piattaforme…';
     return sezione('Dove vederlo', h('p', { class: 'nota' }, messaggio), correggi);
   }
+  // Al cinema: con la data se deve ancora uscire.
+  const cinema = p.cinema.map(x => ({
+    ...x, nome: x.dal && x.dal > archivio.oggi() ? `Cinema · dal ${dataBreve(x.dal)}` : x.nome,
+  }));
   const gruppi = [
+    ['Al cinema', cinema],
     ['Abbonamento', p.abbonamento],
     ['Gratis', p.gratis],
     ['Noleggio', p.noleggio],
@@ -257,10 +266,11 @@ function elencoPersone(persone) {
       p.ruolo && h('div', { class: 'persona-ruolo' }, p.ruolo))));
 }
 
-function sezioneDettagli(i) {
+function sezioneDettagli(o) {
+  const i = o.info;
   const righe = [
     ['Titolo originale', i.titoloOriginale && i.titoloOriginale !== i.titolo ? i.titoloOriginale : null],
-    ['Uscita', formattaData(i.dataUscita) || i.anno],
+    ['Uscita', formattaData(archivio.dataUscita(o)) || i.anno], // in Italia, se si sa
     ['Durata', formattaDurata(i.durata)],
     ['Generi', (i.generi || []).join(', ')],
     ['Paese', (i.paesi || []).map(nomePaese).join(', ')],
@@ -276,6 +286,101 @@ function chiediRimozione(o) {
   archivio.rimuovi(o.id);
   avviso('Film rimosso dall\'archivio');
   tornaIndietro();
+}
+
+// ---------------------------------------------------------------- film a mano comparso su TMDb
+
+// "L'ho trovato su TMDb: è questo?" Collegare porta locandina, cast e piattaforme
+// e tiene tutte le tue scelte; "No" non lo ripropone più.
+function riquadroProposta(o) {
+  const r = o.propostaTmdb;
+  const giaPresente = archivio.opera(archivio.idFilm(r.tmdbId));
+  const sotto = h('p', { class: 'nota' }, [r.anno ?? 'anno sconosciuto', r.titoloOriginale !== r.titolo && r.titoloOriginale].filter(Boolean).join(' · '));
+  registiDi(r.tmdbId)
+    .then(registi => { if (registi.length) sotto.append(` · ${registi.join(', ')}`); })
+    .catch(() => { /* senza regista va bene lo stesso */ });
+
+  return h('section', { class: 'proposta-tmdb' },
+    h('div', { class: 'etichetta' }, 'L\'ho trovato su TMDb'),
+    h('div', { class: 'proposta-corpo' },
+      h('div', { class: 'proposta-locandina' }, locandina(r.locandina, 'w154', r.titolo)),
+      h('div', null,
+        h('p', { class: 'proposta-titolo' }, giaPresente ? 'È già nel tuo archivio' : 'È questo?'),
+        h('strong', null, r.titolo),
+        sotto)),
+    giaPresente
+      ? h('div', { class: 'azioni due' },
+          h('button', { type: 'button', class: 'pulsante secondario', onclick: () => archivio.rifiutaPropostaTmdb(o.id) }, 'Non è lui'),
+          h('button', { type: 'button', class: 'pulsante', onclick: () => eliminaDoppione(o, giaPresente) }, 'Tieni quello di TMDb'))
+      : h('div', { class: 'azioni due' },
+          h('button', { type: 'button', class: 'pulsante secondario', onclick: () => archivio.rifiutaPropostaTmdb(o.id) }, 'No'),
+          h('button', { type: 'button', class: 'pulsante', onclick: () => collega(o.id, r) }, icona('spunta'), 'Sì, è lui')));
+}
+
+function collega(idMano, r) {
+  const o = archivio.collegaATmdb(idMano, r);
+  if (!o) return;
+  completaFilm(o.id);
+  location.replace(`#/film/${o.id}`);
+  avviso(`Collegato a TMDb: «${r.titolo}»`);
+}
+
+// Il film era già stato aggiunto da TMDb: la copia a mano è un doppione.
+function eliminaDoppione(o, tmdbFilm) {
+  if (!confirm(`Eliminare la copia inserita a mano di «${o.info.titolo}»? Resta quella di TMDb (le tue scelte sulla copia a mano si perdono).`)) return;
+  archivio.rimuovi(o.id);
+  location.replace(`#/film/${tmdbFilm.id}`);
+  avviso('Copia a mano eliminata');
+}
+
+// Ricerca su TMDb a richiesta, per collegare subito un film inserito a mano.
+function apriCercaSuTmdb(id) {
+  const o = archivio.opera(id);
+  if (!o) return;
+  if (!haChiave()) { avviso('Serve la chiave TMDb (Impostazioni).'); return; }
+  const stato = h('p', { class: 'nota', 'aria-live': 'polite' });
+  const elenco = h('div', { class: 'risultati' });
+  let controllo = null;
+  let timer = null;
+
+  async function cerca() {
+    clearTimeout(timer);
+    const testo = ricerca.input.value.trim();
+    controllo?.abort();
+    if (testo.length < 2) { stato.textContent = ''; elenco.replaceChildren(); return; }
+    const mio = new AbortController();
+    controllo = mio;
+    stato.textContent = 'Cerco…';
+    try {
+      const risultati = await cercaFilm(testo, mio.signal);
+      if (controllo !== mio) return;
+      stato.textContent = risultati.length ? 'Tocca il film giusto per collegarlo.' : 'Non è ancora su TMDb. Riprova più avanti: lo cerco anche da solo ogni giorno.';
+      elenco.replaceChildren(...risultati.map((r, i) => rigaRisultato(r, i, mio.signal, scelto => {
+        if (archivio.opera(archivio.idFilm(scelto.tmdbId))) {
+          avviso('Questo film è già nel tuo archivio.');
+          return;
+        }
+        if (!confirm(`Collegare «${o.info.titolo}» a «${scelto.titolo}»${scelto.anno ? ` (${scelto.anno})` : ''}? Arrivano locandina, cast e piattaforme; le tue scelte restano.`)) return;
+        foglio.chiudi();
+        collega(id, scelto);
+      })));
+    } catch (errore) {
+      if (errore.name === 'AbortError' || controllo !== mio) return;
+      stato.className = 'nota errore';
+      stato.textContent = errore.message;
+    }
+  }
+
+  const ricerca = campoRicerca({
+    value: o.info.titolo, 'aria-label': 'Titolo da cercare su TMDb',
+    oninput: () => { clearTimeout(timer); timer = setTimeout(cerca, 350); },
+    onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); cerca(); ricerca.input.blur(); } },
+  });
+  const foglio = apriFoglio(h('div', { class: 'foglio-cerca-tmdb' },
+    h('h2', null, 'Cerca su TMDb'),
+    ricerca.el, stato, elenco),
+  { alChiudere: () => { clearTimeout(timer); controllo?.abort(); } });
+  cerca();
 }
 
 // ---------------------------------------------------------------- correzione date
@@ -332,10 +437,9 @@ function apriPiattaforme(id) {
   let tutte = null;
   let filtro = '';
 
-  const campo = h('input', {
-    type: 'search', class: 'campo', placeholder: 'Cerca una piattaforma', 'aria-label': 'Cerca una piattaforma',
-    autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false',
-    oninput: () => { filtro = normalizza(campo.value.trim()); disegnaCatalogo(); },
+  const ricerca = campoRicerca({
+    placeholder: 'Cerca una piattaforma', 'aria-label': 'Cerca una piattaforma',
+    oninput: () => { filtro = normalizza(ricerca.input.value.trim()); disegnaCatalogo(); },
   });
 
   function riga(p, dettaglio, pulsante, spenta = false) {
@@ -359,6 +463,11 @@ function apriPiattaforme(id) {
         trovate.get(p.id).categorie.push(categoria);
       }
     }
+    // Il cinema trovato in automatico (dalla data di uscita in sala).
+    const cinemaAuto = archivio.alCinema(o);
+    if (cinemaAuto) {
+      trovate.set(archivio.CINEMA, { ...archivio.PIATTAFORMA_CINEMA, categorie: [cinemaAuto.dal ? `in sala dal ${dataBreve(cinemaAuto.dal)}` : 'in sala'] });
+    }
     const righe = [
       ...[...trovate.values()].map(p => {
         const nascosta = nascoste.includes(p.id);
@@ -372,25 +481,28 @@ function apriPiattaforme(id) {
     attuali.replaceChildren(...(righe.length ? righe : [h('p', { class: 'nota' }, 'Nessuna piattaforma per ora.')]));
   }
 
+  // Il cinema è sempre il primo, anche se l'elenco di TMDb non è ancora arrivato.
   function disegnaCatalogo() {
-    if (!tutte) return;
     const o = archivio.opera(id);
     const presenti = new Set([
       ...CATEGORIE.flatMap(categoria => (o.piattaforme.auto?.[categoria] || []).map(p => p.id)),
       ...o.piattaforme.aggiunte.map(p => p.id),
+      ...(archivio.alCinema(o) ? [archivio.CINEMA] : []),
     ]);
-    const scelte = tutte.filter(p => !presenti.has(p.id) && (!filtro || normalizza(p.nome).includes(filtro)));
+    const scelte = [archivio.PIATTAFORMA_CINEMA, ...(tutte || [])]
+      .filter(p => !presenti.has(p.id) && (!filtro || normalizza(p.nome).includes(filtro)));
     catalogo.replaceChildren(...scelte.slice(0, filtro ? 30 : 12).map(p => riga(p, null,
       pulsantino('Aggiungi', () => {
         archivio.aggiungiPiattaforma(id, p);
         aggiorna(); // la piattaforma compare subito nell'elenco "Su questo film"
       }))));
-    if (!scelte.length) catalogo.append(h('p', { class: 'nota' }, 'Nessuna piattaforma trovata.'));
+    if (!scelte.length && tutte) catalogo.append(h('p', { class: 'nota' }, 'Nessuna piattaforma trovata.'));
   }
 
   function aggiorna() { disegnaAttuali(); disegnaCatalogo(); }
 
   disegnaAttuali();
+  disegnaCatalogo();
   elencoPiattaforme()
     .then(elenco => { tutte = elenco; stato.hidden = true; disegnaCatalogo(); })
     .catch(errore => { stato.className = 'nota errore'; stato.textContent = errore.message; });
@@ -400,8 +512,8 @@ function apriPiattaforme(id) {
     h('p', { class: 'nota' }, 'Le tue correzioni restano anche quando i dati vengono aggiornati.'),
     h('div', { class: 'etichetta' }, 'Su questo film'),
     attuali,
-    h('div', { class: 'etichetta' }, 'Aggiungi un abbonamento'),
-    campo,
+    h('div', { class: 'etichetta' }, 'Aggiungi una piattaforma'),
+    ricerca.el,
     stato,
     catalogo,
     h('button', { type: 'button', class: 'pulsante largo', onclick: () => foglio.chiudi() }, 'Fatto')));

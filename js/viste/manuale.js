@@ -11,7 +11,9 @@ import { ultimaRicerca } from './aggiungi.js';
 const LARGHEZZA = 360;
 const ALTEZZA = 540; // proporzioni di una locandina (2:3)
 
-export function vistaFilmManuale(id = null) {
+// inUscita: versione rapida per un film appena annunciato (#/nuovo/in-uscita):
+// in cima solo titolo, data e cinema; il resto è facoltativo, più in basso.
+export function vistaFilmManuale(id = null, { inUscita = false } = {}) {
   const esistente = id ? archivio.opera(id) : null;
   if (id && !esistente?.manuale) {
     return { el: h('section', { class: 'vista' }, intestazione('Modifica film', { indietro: true }),
@@ -42,6 +44,9 @@ export function vistaFilmManuale(id = null) {
   const generi = campo('Generi', (info.generi || []).join(', '), { placeholder: 'es. Dramma, Commedia' });
   const durata = campo('Durata (minuti)', info.durata, { inputmode: 'numeric', maxlength: '3' });
   const trama = campo('Trama', info.trama, { multilinea: true, rows: '5' });
+  const uscita = campo('Data di uscita', info.dataUscita, { type: 'date' });
+  const casellaCinema = h('input', { type: 'checkbox', checked: info.alCinema || null, onchange: () => disegnaStato() });
+  const cinema = h('label', { class: 'casella-riga casella-cinema' }, casellaCinema, h('span', null, 'Esce al cinema in Italia'));
 
   // ---- locandina
   const sceltaFile = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: caricaFoto });
@@ -74,19 +79,25 @@ export function vistaFilmManuale(id = null) {
 
   // ---- dove metterlo (solo per un film nuovo)
   const zonaStato = h('div', { class: 'zona-stato-manuale' });
+  // I film al cinema vanno sempre in Day one; un film in uscita non può essere già visto.
+  const prioritaCinema = datiPriorita(archivio.prioritaMassima());
   function disegnaStato() {
+    if (esistente) return;
+    if (inUscita) stato = 'da-vedere';
     const segmento = (valore, testo) => h('button', {
       type: 'button', class: stato === valore ? 'attivo' : '', 'aria-pressed': String(stato === valore),
       onclick: () => { stato = valore; disegnaStato(); },
     }, testo);
     zonaStato.replaceChildren(...[
-      h('span', { class: 'etichetta' }, 'Dove lo metto?'),
-      h('div', { class: 'segmenti larghi' }, segmento('da-vedere', 'Da vedere'), segmento('visto', 'L\'ho già visto')),
-      stato === 'da-vedere' && h('div', { class: 'zona-priorita' },
-        pulsantiPriorita(priorita, p => { priorita = p; disegnaStato(); })),
+      h('span', { class: 'etichetta' }, inUscita ? 'Priorità' : 'Dove lo metto?'),
+      !inUscita && h('div', { class: 'segmenti larghi' }, segmento('da-vedere', 'Da vedere'), segmento('visto', 'L\'ho già visto')),
+      stato === 'da-vedere' && (casellaCinema.checked
+        ? h('p', { class: 'nota' }, h('span', { class: 'pallino', style: { background: prioritaCinema.colore } }),
+            ` I film al cinema vanno sempre in ${prioritaCinema.nome}.`)
+        : h('div', { class: 'zona-priorita' }, pulsantiPriorita(priorita, p => { priorita = p; disegnaStato(); }))),
     ].filter(Boolean));
   }
-  if (!esistente) disegnaStato();
+  disegnaStato();
 
   // ---- salvataggio
   const errore = h('p', { class: 'nota errore', 'aria-live': 'polite' });
@@ -96,6 +107,7 @@ export function vistaFilmManuale(id = null) {
       titolo: titolo.input.value, titoloOriginale: originale.input.value, anno: anno.input.value,
       regia: regia.input.value, cast: cast.input.value, musica: musica.input.value,
       generi: generi.input.value, durata: durata.input.value, trama: trama.input.value, locandina: copertina,
+      dataUscita: uscita.input.value, alCinema: casellaCinema.checked,
     };
   }
 
@@ -117,22 +129,30 @@ export function vistaFilmManuale(id = null) {
       location.replace(`#/film/${esistente.id}`);
       return;
     }
-    const o = archivio.aggiungiFilmManuale(d, stato, stato === 'da-vedere' ? priorita : null);
+    const scelta = stato !== 'da-vedere' ? null : d.alCinema ? archivio.prioritaMassima() : priorita;
+    const o = archivio.aggiungiFilmManuale(d, stato, scelta);
     location.replace(`#/film/${o.id}`);
     if (stato === 'visto') {
       setTimeout(() => apriGiudizio(o.id, { titolo: 'Com\'era?', messaggio: `«${o.info.titolo}» aggiunto ai visti` }), 50);
     } else {
-      avviso(`«${o.info.titolo}» da vedere · ${datiPriorita(priorita)?.nome}`);
+      avviso(`«${o.info.titolo}» da vedere · ${datiPriorita(scelta)?.nome}`);
     }
   }
 
+  const testa = h('div', { class: 'manuale-testa' },
+    h('div', { class: 'manuale-locandina' }, riquadro, togliFoto, sceltaFile),
+    h('div', { class: 'manuale-titoli' }, !inUscita && titolo.el, originale.el, anno.el));
+  const altri = [regia.el, cast.el, musica.el, generi.el, durata.el, trama.el];
+
   const el = h('section', { class: 'vista manuale' },
-    intestazione(esistente ? 'Modifica film' : 'Film a mano', { indietro: true }),
-    !esistente && h('p', { class: 'nota' }, 'Per i film che TMDb non conosce: scrivi tu i dati. Solo il titolo è obbligatorio.'),
-    h('div', { class: 'manuale-testa' },
-      h('div', { class: 'manuale-locandina' }, riquadro, togliFoto, sceltaFile),
-      h('div', { class: 'manuale-titoli' }, titolo.el, originale.el, anno.el)),
-    regia.el, cast.el, musica.el, generi.el, durata.el, trama.el,
+    intestazione(esistente ? 'Modifica film' : inUscita ? 'Film in uscita' : 'Film a mano', { indietro: true }),
+    !esistente && h('p', { class: 'nota' }, inUscita
+      ? 'Per i film appena annunciati che TMDb non conosce ancora: bastano titolo e data. Appena compare su TMDb te lo propongo, e con un tocco arrivano locandina, cast e piattaforme.'
+      : 'Per i film che TMDb non conosce: scrivi tu i dati. Solo il titolo è obbligatorio.'),
+    inUscita
+      ? [titolo.el, uscita.el, cinema,
+          h('details', { class: 'altri-dati' }, h('summary', null, 'Altri dati (facoltativi)'), testa, ...altri)]
+      : [testa, uscita.el, cinema, ...altri],
     !esistente && zonaStato,
     errore,
     h('button', { type: 'button', class: 'pulsante largo grande', onclick: salva },

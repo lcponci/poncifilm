@@ -1,6 +1,6 @@
 // Pezzi di interfaccia specifici di PonciFilm, usati da più schermate.
 
-import { h, icona, stelle, apriFoglio, avviso } from './ui.js';
+import { h, icona, stelle, apriFoglio, avviso, dataBreve } from './ui.js';
 import { immagine } from './tmdb.js';
 import * as archivio from './archivio.js';
 
@@ -47,7 +47,9 @@ export function segnoStato(descrizione) {
 }
 
 export function logoPiattaforma(p, { conNome = false } = {}) {
-  const logo = p.logo
+  const logo = p.id === archivio.CINEMA
+    ? h('span', { class: 'logo logo-cinema', title: p.nome }, icona('cinema'))
+    : p.logo
     ? h('img', { class: 'logo', src: immagine(p.logo, 'w92'), alt: conNome ? '' : p.nome, title: p.nome, loading: 'lazy' })
     : h('span', { class: 'logo logo-testo', title: p.nome }, p.nome.slice(0, 2));
   return conNome ? h('span', { class: 'piattaforma' }, logo, h('span', null, p.nome)) : logo;
@@ -226,12 +228,23 @@ export function apriGiudizio(id, { titolo = 'Recensione', messaggio = null } = {
   { alChiudere: editor.salva });
 }
 
+// Quando esce, in breve: "esce oggi", "esce il 12 dic", "uscito il 3 nov".
+export function testoUscita(o) {
+  const data = archivio.dataUscita(o);
+  if (!data) return '';
+  const oggi = archivio.oggi();
+  if (data === oggi) return 'esce oggi';
+  return data > oggi ? `esce il ${dataBreve(data)}` : `uscito il ${dataBreve(data)}`;
+}
+
 // Card a locandina per le griglie.
-export function cardFilm(o, { mostraPriorita = false, mostraPiattaforme = false, mostraStato = false } = {}) {
+// mostraUscita: sotto il titolo la data di uscita al posto dell'anno.
+export function cardFilm(o, { mostraPriorita = false, mostraPiattaforme = false, mostraStato = false, mostraUscita = false } = {}) {
   const i = o.info;
   const priorita = mostraPriorita ? datiPriorita(archivio.prioritaDi(o)) : null;
-  const piattaforme = mostraPiattaforme ? archivio.piattaformeVisibili(o)?.abbonamento ?? [] : [];
-  const sotto = [i.anno, mostraStato ? nomeStato(o.stato) : null].filter(Boolean).join(' · ');
+  const visibili = mostraPiattaforme ? archivio.piattaformeVisibili(o) : null;
+  const piattaforme = visibili ? [...visibili.cinema, ...visibili.abbonamento] : [];
+  const sotto = [mostraUscita ? testoUscita(o) || i.anno : i.anno, mostraStato ? nomeStato(o.stato) : null].filter(Boolean).join(' · ');
 
   return h('a', { class: 'card', href: `#/film/${o.id}` },
     h('div', { class: 'card-locandina' },
@@ -247,6 +260,49 @@ export function cardFilm(o, { mostraPriorita = false, mostraPiattaforme = false,
 
 export function griglia(elenco, opzioni) {
   return h('div', { class: 'griglia' }, elenco.map(o => cardFilm(o, opzioni)));
+}
+
+// Casella di ricerca con la X per cancellare tutto con un tocco.
+// Rientrando nella casella, il testo già scritto è selezionato: se scrivi lo
+// sostituisci; se tocchi di nuovo nel testo, continui a scrivere da lì.
+// attributi: quelli dell'<input> (placeholder, oninput, onkeydown, onblur, ...).
+export function campoRicerca(attributi = {}) {
+  const input = h('input', {
+    type: 'search', class: 'campo', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off',
+    spellcheck: 'false', enterkeyhint: 'search', ...attributi,
+  });
+  const x = h('button', {
+    type: 'button', class: 'cancella-ricerca', 'aria-label': 'Cancella la ricerca',
+    // Il tocco sulla X non deve togliere il cursore dalla casella (né chiudere la tastiera).
+    onpointerdown: e => e.preventDefault(),
+    onmousedown: e => e.preventDefault(),
+    onclick: () => {
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    },
+  }, icona('chiudi'));
+  const aggiornaX = () => { x.hidden = !input.value; };
+  input.addEventListener('input', aggiornaX);
+
+  let appenaEntrato = false;
+  input.addEventListener('focus', () => {
+    if (!input.value) return;
+    appenaEntrato = true;
+    // Subito dopo il tocco il browser sistema il cursore: seleziono un attimo dopo.
+    setTimeout(() => {
+      try { input.setSelectionRange(0, input.value.length); } catch { input.select(); }
+    }, 0);
+  });
+  // Sul computer il clic che entra nella casella toglierebbe la selezione appena fatta.
+  input.addEventListener('mouseup', e => { if (appenaEntrato) e.preventDefault(); appenaEntrato = false; });
+  input.addEventListener('blur', () => { appenaEntrato = false; });
+
+  aggiornaX();
+  const el = h('div', { class: 'campo-ricerca' }, input, x);
+  // Per cambiare il testo da fuori (es. "svuota quando cambi pagina").
+  const imposta = testo => { input.value = testo; aggiornaX(); };
+  return { el, input, imposta };
 }
 
 // Intestazione delle pagine: titolo + (a destra) impostazioni, oppure "indietro" a sinistra.

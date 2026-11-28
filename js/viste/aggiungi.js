@@ -2,10 +2,12 @@
 // Si può scrivere anche il nome di un regista o di un attore: le persone trovate
 // compaiono in cima e portano alla loro filmografia.
 
-import { h, icona, avviso, apriFoglio } from '../ui.js';
-import { locandina, nomeStato, descrizioneStato, datiPriorita, pulsantiPriorita, apriGiudizio, fotoPersona } from '../componenti.js';
+import { h, icona, avviso, apriFoglio, formattaData } from '../ui.js';
+import {
+  locandina, nomeStato, descrizioneStato, datiPriorita, pulsantiPriorita, apriGiudizio, fotoPersona, campoRicerca,
+} from '../componenti.js';
 import * as archivio from '../archivio.js';
-import { cercaFilm, cercaPersone, haChiave, registiDi, nomeReparto } from '../tmdb.js';
+import { cercaFilm, cercaPersone, haChiave, registiDi, nomeReparto, uscitaItaliaDi } from '../tmdb.js';
 import { completaFilm } from '../servizi.js';
 
 // La ricerca resta lì quando torni indietro da una scheda.
@@ -21,19 +23,21 @@ export function preimpostaRicerca(testo) {
 // L'ultimo testo cercato: diventa il titolo proposto per un film inserito a mano.
 export const ultimaRicerca = () => memoria.testo.trim();
 
-// Per i film che TMDb non conosce (o quando TMDb non risponde).
+// Per i film che TMDb non conosce (o quando TMDb non risponde), compresi quelli
+// appena annunciati: bastano titolo e data, e appena compaiono su TMDb li propongo.
 const linkManuale = () => h('div', { class: 'link-manuale' },
   h('span', { class: 'nota' }, 'Non lo trovi?'),
-  h('a', { class: 'pulsante secondario', href: '#/nuovo' }, icona('matita'), 'Inseriscilo a mano'));
+  h('a', { class: 'pulsante secondario', href: '#/nuovo' }, icona('matita'), 'Inseriscilo a mano'),
+  h('span', { class: 'nota' }, 'Appena annunciato e non ancora su TMDb?'),
+  h('a', { class: 'pulsante secondario', href: '#/nuovo/in-uscita' }, icona('cinema'), 'Aggiungilo come film in uscita'));
 
 export function vistaAggiungi() {
   let timer = null;
   let controllo = null;
 
-  const campo = h('input', {
-    type: 'search', class: 'campo', placeholder: 'Titolo, regista o attore', value: memoria.testo,
-    autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false',
-    enterkeyhint: 'search', 'aria-label': 'Titolo del film, regista o attore da cercare',
+  const ricerca = campoRicerca({
+    placeholder: 'Titolo, regista o attore', value: memoria.testo,
+    'aria-label': 'Titolo del film, regista o attore da cercare',
     oninput: () => {
       memoria.testo = campo.value;
       clearTimeout(timer);
@@ -43,11 +47,12 @@ export function vistaAggiungi() {
       if (e.key === 'Enter') { e.preventDefault(); cerca(); campo.blur(); }
     },
   });
+  const campo = ricerca.input;
   const stato = h('p', { class: 'nota', 'aria-live': 'polite' });
   const elenco = h('div', { class: 'risultati' });
   const el = h('section', { class: 'vista' },
     h('header', { class: 'intestazione' }, h('h1', null, 'Aggiungi un film')),
-    campo, stato, elenco);
+    ricerca.el, stato, elenco);
 
   async function cerca() {
     clearTimeout(timer);
@@ -131,15 +136,19 @@ function personeTrovate(persone) {
       icona('indietro', 'icona freccia'))));
 }
 
-// "1963 · Alfred Hitchcock · The Birds"
+// "1963 · Alfred Hitchcock · The Birds"; per i film non ancora usciti "esce il 12 feb 2027 · …".
 function sottotitolo(r) {
   const originale = r.titoloOriginale && r.titoloOriginale !== r.titolo ? r.titoloOriginale : null;
-  return [r.anno ?? 'anno sconosciuto', r.registi?.join(', '), originale].filter(Boolean).join(' · ');
+  const futuro = r.dataUscita && r.dataUscita > archivio.oggi();
+  const quando = futuro ? `esce il ${formattaData(r.dataUscita)}` : r.anno ?? 'anno sconosciuto';
+  return [quando, r.registi?.join(', '), originale].filter(Boolean).join(' · ');
 }
 
 const RISULTATI_CON_REGISTA = 12;
 
-function rigaRisultato(r, posizione, signal) {
+// Una riga dei risultati di ricerca. alTocco: cosa fare quando la tocchi
+// (di solito apre il pannello per aggiungere il film).
+export function rigaRisultato(r, posizione, signal, alTocco = apriAnteprima) {
   const presente = archivio.opera(archivio.idFilm(r.tmdbId));
   const sotto = h('div', { class: 'riga-sotto' }, sottotitolo(r));
   // Il regista arriva un attimo dopo: lo aggiungo appena c'è.
@@ -148,7 +157,7 @@ function rigaRisultato(r, posizione, signal) {
       .then(registi => { r.registi = registi; sotto.textContent = sottotitolo(r); })
       .catch(() => { /* senza regista va bene lo stesso */ });
   }
-  return h('button', { type: 'button', class: 'riga-risultato', onclick: () => apriAnteprima(r) },
+  return h('button', { type: 'button', class: 'riga-risultato', onclick: () => alTocco(r) },
     h('div', { class: 'riga-locandina' }, locandina(r.locandina, 'w154', '')),
     h('div', { class: 'riga-testo' },
       h('div', { class: 'riga-titolo' }, r.titolo),
@@ -181,16 +190,48 @@ export function apriAnteprima(r) {
       { azione: { testo: 'Apri', href: `#/film/${o.id}` } });
   }
 
+  const giaVisto = () => [
+    h('div', { class: 'etichetta' }, 'Oppure'),
+    h('button', { type: 'button', class: 'pulsante largo secondario', onclick: () => aggiungi('visto') },
+      icona('spunta'), 'L\'ho già visto'),
+  ];
+  const normali = () => [
+    h('div', { class: 'etichetta' }, 'Da vedere · scegli la priorità'),
+    pulsantiPriorita(null, p => aggiungi('da-vedere', p)),
+    ...giaVisto(),
+  ];
+  // I film al cinema (in uscita o usciti da poco) vanno sempre in Day one.
+  const alCinema = dataCinema => {
+    const futura = dataCinema > archivio.oggi();
+    const priorita = datiPriorita(archivio.prioritaMassima());
+    return [
+      h('div', { class: 'etichetta' }, `${futura ? 'Esce al cinema il' : 'Al cinema dal'} ${formattaData(dataCinema)}`),
+      h('button', { type: 'button', class: 'pulsante largo grande', onclick: () => aggiungi('da-vedere', priorita.id) },
+        h('span', { class: 'pallino', style: { background: priorita.colore } }), `Aggiungi · ${priorita.nome}`),
+      h('p', { class: 'nota' }, `I film al cinema vanno sempre in ${priorita.nome}.`),
+      ...giaVisto(),
+    ];
+  };
+
   const azioni = presente
     ? h('div', { class: 'azioni' },
         h('p', { class: 'nota' }, `È già nel tuo archivio: ${descrizioneStato(presente).testo}.`),
         h('a', { class: 'pulsante largo', href: `#/film/${presente.id}` }, 'Apri la scheda'))
-    : h('div', { class: 'azioni-aggiungi' },
-        h('div', { class: 'etichetta' }, 'Da vedere · scegli la priorità'),
-        pulsantiPriorita(null, p => aggiungi('da-vedere', p)),
-        h('div', { class: 'etichetta' }, 'Oppure'),
-        h('button', { type: 'button', class: 'pulsante largo', onclick: () => aggiungi('visto') },
-          icona('spunta'), 'L\'ho già visto'));
+    : h('div', { class: 'azioni-aggiungi' });
+
+  // Film vecchi: si sceglie subito. Film recenti, in uscita o senza data: prima
+  // chiedo a TMDb se e quando esce al cinema in Italia.
+  const daControllare = !r.dataUscita || r.dataUscita >= archivio.spostaData(archivio.oggi(), -archivio.GIORNI_AL_CINEMA - 60);
+  if (!presente && !daControllare) azioni.replaceChildren(...normali());
+  if (!presente && daControllare) {
+    azioni.replaceChildren(h('p', { class: 'nota' }, 'Controllo quando esce in Italia…'));
+    uscitaItaliaDi(r.tmdbId)
+      .then(uscita => {
+        const cinema = uscita.cinema && archivio.spostaData(uscita.cinema, archivio.GIORNI_AL_CINEMA) >= archivio.oggi();
+        azioni.replaceChildren(...(cinema ? alCinema(uscita.cinema) : normali()));
+      })
+      .catch(() => azioni.replaceChildren(...normali()));
+  }
 
   const foglio = apriFoglio(h('div', { class: 'anteprima' },
     h('div', { class: 'anteprima-testa' },
